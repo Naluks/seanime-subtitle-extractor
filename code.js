@@ -137,6 +137,7 @@ function init() {
             ep = {
                 title: clean(t.english || t.romaji || t.userPreferred || (info.localFile && info.localFile.parsedInfo && info.localFile.parsedInfo.title) || "Episode"),
                 number: num,
+                duration: Number(meta && meta.duration) || 0,
                 tracks: tracks,
                 input: input,
                 isUrl: isUrl,
@@ -179,21 +180,31 @@ function init() {
                 if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(src)) return fail("Seanime is not running on this computer's own address, so its stream can't be read.")
             }
             busy = true
-            status = { state: "working", msg: "Extracting " + tag + "..." }
+            status = { state: "working", msg: "Extracting " + tag + "...", pct: -1 }
             push()
             let errText = ""
             cancelled = false
             try {
-                const cmd = $osExtra.asyncCmd("ffmpeg", "-y", "-v", "error", "-i", src, "-map", "0:s:" + index, "-c", "copy", out)
+                const cmd = $osExtra.asyncCmd("ffmpeg", "-y", "-v", "error", "-nostats", "-progress", "pipe:1", "-i", src, "-map", "0:s:" + index, "-c", "copy", out)
                 running = cmd
+                let outText = ""
                 cmd.run((data, err, code) => {
+                    if (data && data.length) {
+                        outText = (outText + String.fromCharCode.apply(null, Array.prototype.slice.call(data))).slice(-600)
+                        const m = outText.match(/out_time_(?:us|ms)=(\d+)/g)
+                        if (m && ep && ep.duration > 0) {
+                            const last = Number(m[m.length - 1].replace(/\D+=?/, "").replace(/^.*=/, ""))
+                            const pct = Math.max(0, Math.min(99, Math.floor((last / 1000000) / ep.duration * 100)))
+                            if (status.state === "working" && status.pct !== pct) { status = { state: "working", msg: status.msg, pct: pct }; push() }
+                        }
+                    }
                     if (err) errText += String.fromCharCode.apply(null, Array.prototype.slice.call(err)) + "\n"
                     if (code === undefined || code === null) return
                     running = null
                     if (cancelled) { busy = false; status = { state: "idle", msg: "Cancelled." }; push(); return }
                     if (code === 0) {
                         busy = false
-                        status = { state: "done", msg: "Saved: " + out }
+                        status = { state: "done", msg: "Saved: " + out, pct: 100 }
                         push()
                         try { ctx.videoCore.showMessage("Subtitle saved: " + out, 5000) } catch (e) {}
                     }
@@ -272,6 +283,12 @@ function init() {
                 h += "<input data-sub-folder type=\"text\" placeholder=\"C:\\\\Users\\\\you\\\\Downloads\\\\Subtitles\" value=\"" + esc(keep !== null ? keep : D ? D.folder : "") + "\" style=\"background:#000;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:.5rem;padding:.45rem .6rem;font:inherit;width:100%\"></div>"
                 if (D && D.title && D.isStream) {
                     h += "<label style=\"display:flex;gap:.6rem;align-items:flex-start;padding:.6rem .9rem;border:1px solid rgba(245,158,11,.4);border-radius:.7rem;background:rgba(245,158,11,.06);cursor:pointer\"><input type=\"checkbox\" data-sub-streams" + (D.streams ? " checked" : "") + " style=\"margin-top:.2rem\"><span><span style=\"font-weight:600;color:#e4e4e7\">Allow extracting from a torrent stream</span><br><span style=\"font-size:.78rem;color:#a1a1aa\">ffmpeg has to read the whole video through Seanime, which downloads all of it and can make Seanime very slow or freeze. Local files don't have this problem.</span></span></label>"
+                }
+                if (D && D.status && D.status.state === "working") {
+                    var pc = D.status.pct
+                    h += "<style>@keyframes subSlide{0%{margin-left:-35%}100%{margin-left:100%}}</style><div style=\"display:flex;align-items:center;gap:.7rem\"><div style=\"flex:1;height:.55rem;border-radius:1rem;background:rgba(255,255,255,.1);overflow:hidden\">"
+                        + (pc >= 0 ? "<div style=\"height:100%;width:" + pc + "%;background:#6152df;border-radius:1rem;transition:width .3s\"></div>" : "<div style=\"height:100%;width:35%;background:#6152df;border-radius:1rem;animation:subSlide 1.1s linear infinite\"></div>")
+                        + "</div><div style=\"font-size:.8rem;color:#a1a1aa;min-width:2.5rem;text-align:right\">" + (pc >= 0 ? pc + "%" : "...") + "</div></div>"
                 }
                 if (D && D.status && D.status.state === "working") h += "<button type=\"button\" data-sub-cancel style=\"padding:.45rem 1rem;border-radius:.6rem;border:1px solid rgba(248,113,113,.5);background:rgba(248,113,113,.12);color:#fca5a5;font-weight:600;cursor:pointer;width:fit-content\">Cancel</button>"
                 if (D && D.title) {

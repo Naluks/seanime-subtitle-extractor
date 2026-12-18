@@ -50,7 +50,7 @@ Subtitle Extractor adds a **Subtitle Extractor** tab to the player's **Preferenc
 | `storage` | Remembers the folder you chose. |
 | `system` + read paths (`$SEANIME_ANIME_LIBRARY`, Home, Downloads, Desktop, Documents) | Lets ffmpeg read the video file. |
 | `system` + write paths (Home, Downloads, Desktop, Documents) | Lets ffmpeg save the subtitle file and the plugin create the folder. |
-| Command `ffmpeg` | Runs only with the fixed arguments `-y -v error -i <video> -map 0:s:<n> -c copy <output file>`. |
+| Command `ffmpeg` | Runs only with the fixed arguments `-y -v error -nostats -progress pipe:1 -i <video> -map 0:s:<n> -c copy <output file>`. |
 | `dom-script-manipulation` (unsafe flag) | Adds the tab to the player Preferences and reacts to its buttons. |
 
 ## How to use it
@@ -69,6 +69,7 @@ Subtitle Extractor adds a **Subtitle Extractor** tab to the player's **Preferenc
 
 ## Changelog
 
+- **1.2.0** - Progress bar while extracting (a moving bar when the video length is unknown). New command arguments, so reload and grant the permissions again.
 - **1.1.1** - A message appears in the player when an extraction finishes or fails, so you can close Preferences and keep watching while it runs.
 - **1.1.0** - Torrent streams are off by default (reading one made Seanime freeze): turn on "Allow extracting from a torrent stream" in the tab to try it; a Cancel button stops a running extraction. The language folder now uses one name per language (English for en, eng and en-US; Portuguese (Brazil) for pt-BR...) and an existing anime or language folder is reused whatever its capitals, so every episode goes to the same place.
 - **1.0.2** - Videos streamed by Seanime (torrent streaming) can now be extracted; before, they were wrongly reported as not extractable.
