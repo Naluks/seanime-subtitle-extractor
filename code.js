@@ -1,0 +1,323 @@
+/// <reference path="./plugin.d.ts" />
+/// <reference path="./system.d.ts" />
+/// <reference path="./app.d.ts" />
+/// <reference path="./core.d.ts" />
+
+// Subtitle Extractor for Seanime
+// Adds a "Subtitle Extractor" tab to the player Preferences. It lists the subtitle tracks of the episode you are
+// watching; you pick one and it is saved to a folder with ffmpeg, in its original format. See the README.
+
+function init() {
+    $ui.register((ctx) => {
+        const BRIDGE = "[data-sub-bridge]"
+        const TIMEOUT = { timeout: true }
+        const clean = (v) => (v === undefined || v === null ? "" : String(v))
+
+        function within(promise, ms) {
+            return new Promise((resolve) => {
+                let done = false
+                ctx.setTimeout(() => { if (!done) { done = true; resolve(TIMEOUT) } }, ms)
+                Promise.resolve(promise).then((v) => { if (!done) { done = true; resolve(v) } }, () => { if (!done) { done = true; resolve(null) } })
+            })
+        }
+
+        // ------------------------------------------------------------ settings
+        const readStore = (k, f) => { try { const v = $storage.get(k); return v === undefined || v === null ? f : v } catch (e) { return f } }
+        const writeStore = (k, v) => { try { $storage.set(k, v) } catch (e) {} }
+        const settings = { folder: clean(readStore("folder", "")) }
+
+        // ------------------------------------------------------------ the episode that is playing
+        let ep = null // { title, number, tracks, input, isUrl }
+        let status = { state: "idle", msg: "" } // idle | working | done | error
+        let lastJson = ""
+        let busy = false
+
+        const CODEC = {
+            "S_TEXT/ASS": { name: "ASS", ext: "ass" },
+            "S_TEXT/SSA": { name: "SSA", ext: "ass" },
+            "S_ASS": { name: "ASS", ext: "ass" },
+            "S_SSA": { name: "SSA", ext: "ass" },
+            "S_TEXT/UTF8": { name: "SRT", ext: "srt" },
+            "S_TEXT/WEBVTT": { name: "WebVTT", ext: "vtt" },
+            "S_HDMV/PGS": { name: "PGS (image)", ext: "sup" },
+            "S_VOBSUB": { name: "VobSub (image)", ext: "mks" },
+        }
+        const codecOf = (id) => CODEC[clean(id)] || { name: clean(id).replace(/^S_/, "") || "Unknown", ext: "mks" }
+
+        function trackList() {
+            if (!ep) return []
+            return ep.tracks.map((t, i) => {
+                const c = codecOf(t.codecID)
+                return {
+                    i: i,
+                    name: clean(t.name),
+                    lang: clean(t.languageIETF || t.language),
+                    codec: c.name,
+                    ext: c.ext,
+                    def: !!t.default,
+                    forced: !!t.forced,
+                }
+            })
+        }
+
+        function snapshot() {
+            return JSON.stringify({
+                folder: settings.folder,
+                title: ep ? ep.title : "",
+                number: ep ? ep.number : 0,
+                canExtract: !!(ep && ep.input),
+                tracks: trackList(),
+                status: status,
+            })
+        }
+
+        async function push() {
+            try {
+                const json = snapshot()
+                if (json === lastJson) return
+                const el = await within(ctx.dom.queryOne(BRIDGE), 3000)
+                if (!el || el === TIMEOUT) return
+                el.setAttribute("data-sub", json)
+                lastJson = json
+            }
+            catch (e) {}
+        }
+
+        ctx.videoCore.addEventListener("video-loaded", (event) => {
+            const info = event && event.state && event.state.playbackInfo
+            if (!info) return
+            const meta = info.mkvMetadata
+            const tracks = (meta && meta.subtitleTracks) || []
+            const media = info.media
+            const t = (media && media.title) || {}
+            const num = info.episode ? Number(info.episode.progressNumber || info.episode.episodeNumber) || 0 : 0
+            let input = ""
+            let isUrl = false
+            if (info.localFile && info.localFile.path) input = clean(info.localFile.path)
+            else if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(clean(info.streamUrl))) { input = clean(info.streamUrl); isUrl = true }
+            ep = {
+                title: clean(t.english || t.romaji || t.userPreferred || (info.localFile && info.localFile.parsedInfo && info.localFile.parsedInfo.title) || "Episode"),
+                number: num,
+                tracks: tracks,
+                input: input,
+                isUrl: isUrl,
+            }
+            status = { state: "idle", msg: "" }
+            lastJson = ""
+            push()
+            ctx.setTimeout(() => push(), 2500)
+        })
+        ctx.setInterval(() => push(), 2000)
+
+        // ------------------------------------------------------------ extracting
+        const safe = (s) => clean(s).replace(/[<>:"\/\\|?*\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 80)
+
+        function fail(msg) { status = { state: "error", msg: msg }; busy = false; push() }
+
+        function extract(index) {
+            if (busy) return
+            if (!ep || !ep.input) return fail("This video can't be read as a file (only local files and Seanime's own streams work).")
+            const t = ep.tracks[index]
+            if (!t) return fail("That subtitle track is no longer available.")
+            const folder = clean(settings.folder).trim()
+            if (!folder) return fail("Choose a folder first.")
+            const c = codecOf(t.codecID)
+            const tag = safe([clean(t.languageIETF || t.language), clean(t.name)].filter((x) => x).join(" ")) || ("track " + (index + 1))
+            const base = safe(ep.title) + (ep.number ? " - " + (ep.number < 10 ? "0" : "") + ep.number : "")
+            try { $os.mkdirAll(folder, 493) }
+            catch (e) { return fail("Can't create that folder. The plugin may only write inside your Home, Downloads, Desktop and Documents folders.") }
+            const out = $filepath.join(folder, base + " - " + tag + "." + c.ext)
+            busy = true
+            status = { state: "working", msg: "Extracting " + tag + "..." }
+            push()
+            let errText = ""
+            try {
+                const cmd = $osExtra.asyncCmd("ffmpeg", "-y", "-v", "error", "-i", ep.input, "-map", "0:s:" + index, "-c", "copy", out)
+                cmd.run((data, err, code) => {
+                    if (err) errText += String.fromCharCode.apply(null, Array.prototype.slice.call(err)) + "\n"
+                    if (code === undefined || code === null) return
+                    if (code === 0) {
+                        busy = false
+                        status = { state: "done", msg: "Saved: " + out }
+                        push()
+                    }
+                    else fail("ffmpeg failed" + (errText.trim() ? ": " + errText.trim().slice(0, 240) : " (code " + code + ")"))
+                })
+            }
+            catch (e) {
+                const m = clean(e && e.message ? e.message : e)
+                if (/not authorized|permission|allowed/i.test(m)) fail("Seanime blocked this: the video or the folder is outside the places the plugin may use (Home, Downloads, Desktop, Documents and your anime library).")
+                else fail("Could not start ffmpeg. Is it installed and on your PATH? (" + m.slice(0, 140) + ")")
+            }
+        }
+
+        // ------------------------------------------------------------ page bridge
+        async function handle(el) {
+            const act = clean(await el.getAttribute("data-act"))
+            let payload = {}
+            try { payload = JSON.parse(clean(await el.getAttribute("data-payload")) || "{}") } catch (e) {}
+            if (act === "folder") {
+                settings.folder = clean(payload.folder).trim()
+                writeStore("folder", settings.folder)
+                if (status.state !== "working") status = { state: "idle", msg: "" }
+                push()
+            }
+            else if (act === "extract") extract(Number(payload.index))
+            else if (act === "hello") { lastJson = ""; push() }
+        }
+
+        // This function runs inside the page (not in the plugin): it is sent to the page as text
+        function subClient() {
+            var VERSION = "1.0.0"
+            if (window.__subClient === VERSION) return
+            if (typeof window.__subDispose === "function") { try { window.__subDispose() } catch (e) {} }
+            window.__subClient = VERSION
+            var D = null
+            var seq = 0
+            function send(act, payload) {
+                var b = document.querySelector("[data-sub-bridge]")
+                if (!b) return
+                b.setAttribute("data-act", act)
+                b.setAttribute("data-payload", JSON.stringify(payload || {}))
+                b.setAttribute("data-seq", String(++seq))
+                b.click()
+            }
+            function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c] }) }
+            function read() {
+                try {
+                    var b = document.querySelector("[data-sub-bridge]")
+                    var raw = b ? b.getAttribute("data-sub") || "" : ""
+                    if (raw === (read.last || "")) return false
+                    read.last = raw
+                    D = raw ? JSON.parse(raw) : null
+                    return true
+                } catch (e) { return false }
+            }
+            function draw(p, force) {
+                var changed = read()
+                if (!changed && !force) return
+                var folderEl = p.querySelector("[data-sub-folder]")
+                var keep = folderEl && document.activeElement === folderEl ? folderEl.value : null
+                var h = "<div style=\"font-weight:600;color:#e4e4e7\">Subtitle Extractor</div>"
+                if (!D || !D.title) {
+                    h += "<div style=\"color:#a1a1aa;font-size:.85rem\">Play an episode, then open this tab to see its subtitles.</div>"
+                } else {
+                    h += "<div style=\"color:#a1a1aa;font-size:.85rem\">" + esc(D.title) + (D.number ? " - episode " + D.number : "") + "</div>"
+                }
+                h += "<div style=\"display:flex;flex-direction:column;gap:.4rem\"><div style=\"font-size:.8rem;color:#a1a1aa\">Save to this folder (Home, Downloads, Desktop or Documents)</div>"
+                h += "<input data-sub-folder type=\"text\" placeholder=\"C:\\\\Users\\\\you\\\\Downloads\\\\Subtitles\" value=\"" + esc(keep !== null ? keep : D ? D.folder : "") + "\" style=\"background:#000;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:.5rem;padding:.45rem .6rem;font:inherit;width:100%\"></div>"
+                if (D && D.title) {
+                    if (!D.tracks.length) h += "<div style=\"color:#f59e0b;font-size:.85rem\">This video has no subtitle tracks inside it.</div>"
+                    D.tracks.forEach(function (t) {
+                        var label = (t.lang ? t.lang.toUpperCase() + " - " : "") + (t.name || "Track " + (t.i + 1))
+                        h += "<div style=\"display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.6rem .9rem;border:1px solid rgba(255,255,255,.1);border-radius:.7rem;background:rgba(255,255,255,.03)\">"
+                            + "<div><div style=\"font-weight:600;color:#e4e4e7\">" + esc(label) + "</div><div style=\"font-size:.78rem;color:#a1a1aa\">" + esc(t.codec) + (t.def ? " - default" : "") + (t.forced ? " - forced" : "") + " - saved as ." + esc(t.ext) + "</div></div>"
+                            + "<button type=\"button\" data-sub-go=\"" + t.i + "\" style=\"padding:.45rem 1rem;border-radius:.6rem;border:1px solid rgba(255,255,255,.25);background:#6152df;color:#fff;font-weight:600;cursor:pointer" + (D.canExtract && D.status.state !== "working" ? "" : ";opacity:.4;pointer-events:none") + "\">Extract</button></div>"
+                    })
+                    if (!D.canExtract) h += "<div style=\"color:#f59e0b;font-size:.85rem\">This video isn't a local file or a Seanime stream, so it can't be extracted.</div>"
+                }
+                if (D && D.status && D.status.msg) h += "<div style=\"font-size:.85rem;color:" + (D.status.state === "error" ? "#f87171" : D.status.state === "done" ? "#4ade80" : "#a1a1aa") + ";word-break:break-all\">" + esc(D.status.msg) + "</div>"
+                h += "<div style=\"font-size:.78rem;color:#a1a1aa\">Needs ffmpeg installed. The subtitles are copied as they are inside the video (ASS stays ASS, SRT stays SRT). Fonts are not extracted.</div>"
+                p.innerHTML = h
+                var f = p.querySelector("[data-sub-folder]")
+                if (f) {
+                    f.addEventListener("change", function () { send("folder", { folder: f.value }) })
+                    if (keep !== null) f.focus()
+                }
+                Array.prototype.forEach.call(p.querySelectorAll("[data-sub-go]"), function (btn) {
+                    btn.addEventListener("click", function () {
+                        var inp = p.querySelector("[data-sub-folder]")
+                        if (inp) send("folder", { folder: inp.value })
+                        send("extract", { index: Number(btn.getAttribute("data-sub-go")) })
+                    })
+                })
+            }
+            function panel() {
+                var p = document.createElement("div")
+                p.setAttribute("data-sub-panel", "")
+                p.style.cssText = "display:flex;flex-direction:column;gap:.7rem;margin-top:1rem;max-width:42rem"
+                draw(p, true)
+                return p
+            }
+            function tabs() {
+                try {
+                    var list = document.querySelector("[role=dialog] [role=tablist]")
+                    if (!list || list.textContent.indexOf("Keyboard Shortcuts") < 0 || list.querySelector("[data-sub-tab]")) return
+                    var all = list.querySelectorAll("[role=tab]")
+                    var last = all[all.length - 1]
+                    if (!last) return
+                    var tab = last.cloneNode(true)
+                    tab.setAttribute("data-sub-tab", "")
+                    tab.removeAttribute("id"); tab.removeAttribute("aria-controls")
+                    tab.setAttribute("data-state", "inactive"); tab.setAttribute("aria-selected", "false")
+                    tab.textContent = "Subtitle Extractor"
+                    list.appendChild(tab)
+                    var hidden = null
+                    function close() {
+                        var pn = document.querySelector("[data-sub-panel]")
+                        if (pn) pn.remove()
+                        if (hidden) { hidden.style.display = ""; hidden = null }
+                        tab.setAttribute("data-state", "inactive"); tab.setAttribute("aria-selected", "false")
+                    }
+                    list.addEventListener("mousedown", function (e) { if (!e.target.closest("[data-sub-tab]")) close() }, true)
+                    tab.addEventListener("click", function (e) {
+                        e.preventDefault(); e.stopPropagation()
+                        if (document.querySelector("[data-sub-panel]")) return
+                        Array.prototype.forEach.call(list.querySelectorAll("[role=tab]"), function (t) { if (t !== tab) { t.setAttribute("data-state", "inactive"); t.setAttribute("aria-selected", "false") } })
+                        tab.setAttribute("data-state", "active"); tab.setAttribute("aria-selected", "true")
+                        var cur = list.parentElement.querySelector("[role=tabpanel]:not([hidden])")
+                        if (cur) { cur.style.display = "none"; hidden = cur }
+                        read.last = ""
+                        send("hello", {})
+                        list.insertAdjacentElement("afterend", panel())
+                    })
+                } catch (e) {}
+            }
+            var tabTimer = setInterval(tabs, 600)
+            var drawTimer = setInterval(function () { var p = document.querySelector("[data-sub-panel]"); if (p) draw(p, false) }, 500)
+            window.__subDispose = function () {
+                clearInterval(tabTimer)
+                clearInterval(drawTimer)
+                Array.prototype.forEach.call(document.querySelectorAll("[data-sub-tab],[data-sub-panel]"), function (e) { e.remove() })
+                window.__subClient = null
+            }
+        }
+
+        let setupRunning = false
+        let setupStarted = 0
+        async function setup() {
+            if (setupRunning && Date.now() - setupStarted > 10000) setupRunning = false
+            if (setupRunning) return
+            setupRunning = true
+            setupStarted = Date.now()
+            try {
+                const have = await within(ctx.dom.queryOne(BRIDGE), 4000)
+                if (have) return
+                const bridge = await ctx.dom.createElement("div")
+                bridge.setAttribute("data-sub-bridge", "")
+                bridge.setCssText("display:none")
+                ctx.dom.asElement(bridge.id).addEventListener("click", async () => {
+                    try {
+                        const el = await ctx.dom.queryOne(BRIDGE)
+                        if (el) await handle(el)
+                    }
+                    catch (e) { console.warn("subtitle-extractor: could not handle a request", e) }
+                })
+                const script = await ctx.dom.createElement("script")
+                script.setProperty("text", "(" + String(subClient) + ")()")
+                lastJson = ""
+            }
+            catch (e) { console.warn("subtitle-extractor: setup failed", e) }
+            finally { setupRunning = false }
+        }
+
+        ctx.dom.onReady(() => { setup() })
+        ctx.setInterval(async () => {
+            try {
+                const b = await within(ctx.dom.queryOne(BRIDGE), 3000)
+                if (b !== TIMEOUT && !b) await setup()
+            }
+            catch (e) {}
+        }, 6000)
+    })
+}

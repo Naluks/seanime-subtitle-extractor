@@ -1,0 +1,121 @@
+{
+  "id": "subtitle-extractor",
+  "name": "Subtitle Extractor",
+  "version": "1.0.0",
+  "manifestURI": "https://raw.githubusercontent.com/Naluks/seanime-subtitle-extractor/main/subtitle-extractor.json",
+  "language": "javascript",
+  "type": "plugin",
+  "description": "Adds a Subtitle Extractor tab to the player Preferences: it lists the subtitle tracks of the episode you are watching, you pick one and it is saved to a folder.",
+  "author": "Naluks",
+  "icon": "https://raw.githubusercontent.com/Naluks/seanime-subtitle-extractor/main/icon.png",
+  "website": "https://github.com/Naluks/seanime-subtitle-extractor",
+  "readme": "https://raw.githubusercontent.com/Naluks/seanime-subtitle-extractor/main/README.md",
+  "notes": "Needs ffmpeg installed and on your PATH. The plugin can only write inside your Home, Downloads, Desktop and Documents folders.",
+  "lang": "multi",
+  "payloadURI": "https://raw.githubusercontent.com/Naluks/seanime-subtitle-extractor/main/code.js",
+  "plugin": {
+    "version": "1",
+    "permissions": {
+      "scopes": [
+        "playback",
+        "storage",
+        "system"
+      ],
+      "allow": {
+        "readPaths": [
+          "$SEANIME_ANIME_LIBRARY/**",
+          "$HOME/**",
+          "$DOWNLOAD/**",
+          "$DESKTOP/**",
+          "$DOCUMENT/**"
+        ],
+        "writePaths": [
+          "$HOME/**",
+          "$DOWNLOAD/**",
+          "$DESKTOP/**",
+          "$DOCUMENT/**"
+        ],
+        "commandScopes": [
+          {
+            "description": "Copies one subtitle track out of a video file with ffmpeg",
+            "command": "ffmpeg",
+            "args": [
+              {
+                "value": "-y"
+              },
+              {
+                "value": "-v"
+              },
+              {
+                "value": "error"
+              },
+              {
+                "value": "-i"
+              },
+              {
+                "validator": "$PATH"
+              },
+              {
+                "value": "-map"
+              },
+              {
+                "validator": "^0:s:\\d+$"
+              },
+              {
+                "value": "-c"
+              },
+              {
+                "value": "copy"
+              },
+              {
+                "validator": "$PATH"
+              }
+            ]
+          },
+          {
+            "description": "Same, for a video streamed by Seanime itself",
+            "command": "ffmpeg",
+            "args": [
+              {
+                "value": "-y"
+              },
+              {
+                "value": "-v"
+              },
+              {
+                "value": "error"
+              },
+              {
+                "value": "-i"
+              },
+              {
+                "validator": "^https?://(127\\.0\\.0\\.1|localhost)(:\\d+)?/"
+              },
+              {
+                "value": "-map"
+              },
+              {
+                "validator": "^0:s:\\d+$"
+              },
+              {
+                "value": "-c"
+              },
+              {
+                "value": "copy"
+              },
+              {
+                "validator": "$PATH"
+              }
+            ]
+          }
+        ],
+        "unsafeFlags": [
+          {
+            "flag": "dom-script-manipulation",
+            "reason": "Needed to add the Subtitle Extractor tab to the player Preferences and to react to its buttons."
+          }
+        ]
+      }
+    }
+  }
+}
