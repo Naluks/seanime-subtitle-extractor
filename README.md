@@ -58,7 +58,7 @@ Subtitle Extractor adds a **Subtitle Extractor** tab to the player's **Preferenc
 1. Play an episode.
 2. Open the player **Preferences** and choose the **Subtitle Extractor** tab.
 3. Type a folder (for example `C:\Users\you\Downloads\Subtitles`) the first time.
-4. Press **Extract** next to the track you want. It is saved in `<folder>/<anime name>/<language>/`.
+4. Press **Extract** next to the track you want. You can close Preferences and keep watching: a message appears in the player when it is saved. It is saved in `<folder>/<anime name>/<language>/`.
 
 ## Good to know
 
@@ -69,6 +69,7 @@ Subtitle Extractor adds a **Subtitle Extractor** tab to the player's **Preferenc
 
 ## Changelog
 
+- **1.1.1** - A message appears in the player when an extraction finishes or fails, so you can close Preferences and keep watching while it runs.
 - **1.1.0** - Torrent streams are off by default (reading one made Seanime freeze): turn on "Allow extracting from a torrent stream" in the tab to try it; a Cancel button stops a running extraction. The language folder now uses one name per language (English for en, eng and en-US; Portuguese (Brazil) for pt-BR...) and an existing anime or language folder is reused whatever its capitals, so every episode goes to the same place.
 - **1.0.2** - Videos streamed by Seanime (torrent streaming) can now be extracted; before, they were wrongly reported as not extractable.
 - **1.0.1** - Subtitles are saved in a subfolder named after the anime, then one named after the language.

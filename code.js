@@ -151,7 +151,7 @@ function init() {
         // ------------------------------------------------------------ extracting
         const safe = (s) => clean(s).replace(/[<>:"\/\\|?*\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 80)
 
-        function fail(msg) { status = { state: "error", msg: msg }; busy = false; push() }
+        function fail(msg) { status = { state: "error", msg: msg }; busy = false; push(); try { ctx.videoCore.showMessage("Subtitle extractor: " + msg.slice(0, 120), 6000) } catch (e) {} }
 
         function extract(index) {
             if (busy) return
@@ -195,6 +195,7 @@ function init() {
                         busy = false
                         status = { state: "done", msg: "Saved: " + out }
                         push()
+                        try { ctx.videoCore.showMessage("Subtitle saved: " + out, 5000) } catch (e) {}
                     }
                     else fail("ffmpeg failed" + (errText.trim() ? ": " + errText.trim().slice(0, 240) : " (code " + code + ")"))
                 })
