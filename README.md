@@ -16,7 +16,7 @@ Subtitle Extractor adds a **Subtitle Extractor** tab to the player's **Preferenc
 
 - **Reads the tracks for you.** Every subtitle track of the video is listed with its language, name, format and whether it is the default or forced one.
 - **Keeps the original format.** The track is copied as it is: ASS stays `.ass`, SRT stays `.srt`, WebVTT stays `.vtt`. Image subtitles (PGS) are saved as `.sup`.
-- **Its own subfolders.** Files go to `<your folder>/<anime name>/<language>/`, named like `Anime title - 03 - eng Full.ass`, so every anime and language stays apart.
+- **Its own subfolders.** Files go to `<your folder>/<anime name>/<language name>/` (for example `Frieren/English/`), named like `Anime title - 03 - eng Full.ass`, so every anime and language stays apart.
 - **Its own settings.** The folder is typed in the tab and remembered.
 - Works for local files and for videos streamed by Seanime itself.
 
@@ -64,11 +64,12 @@ Subtitle Extractor adds a **Subtitle Extractor** tab to the player's **Preferenc
 
 - The folder must be inside your Home, Downloads, Desktop or Documents folder (a Seanime rule: the plugin can only write where its permissions say). A folder on another drive is refused.
 - The video must be a local file in your Home, Downloads, Desktop, Documents or anime library folder, or a video streamed by Seanime (torrent streaming). Any other place is refused.
-- For a streamed video ffmpeg has to read the whole file to find every subtitle, so it can take as long as the download.
+- **Torrent streams are risky.** ffmpeg has to read the whole file through Seanime to find every subtitle, which downloads all of it and can make Seanime very slow or freeze. That is why it is off until you tick "Allow extracting from a torrent stream". Local files are fast and safe; for streams, wait until the episode is downloaded, or use a Cancel button if it drags.
 - Fonts attached to the video are not extracted, so an ASS file may need the same fonts installed to look right.
 
 ## Changelog
 
+- **1.1.0** - Torrent streams are off by default (reading one made Seanime freeze): turn on "Allow extracting from a torrent stream" in the tab to try it; a Cancel button stops a running extraction. The language folder now uses one name per language (English for en, eng and en-US; Portuguese (Brazil) for pt-BR...) and an existing anime or language folder is reused whatever its capitals, so every episode goes to the same place.
 - **1.0.2** - Videos streamed by Seanime (torrent streaming) can now be extracted; before, they were wrongly reported as not extractable.
 - **1.0.1** - Subtitles are saved in a subfolder named after the anime, then one named after the language.
 - **1.0.0** - First version.

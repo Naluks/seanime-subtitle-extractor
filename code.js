@@ -24,7 +24,7 @@ function init() {
         // ------------------------------------------------------------ settings
         const readStore = (k, f) => { try { const v = $storage.get(k); return v === undefined || v === null ? f : v } catch (e) { return f } }
         const writeStore = (k, v) => { try { $storage.set(k, v) } catch (e) {} }
-        const settings = { folder: clean(readStore("folder", "")) }
+        const settings = { folder: clean(readStore("folder", "")), streams: readStore("streams", false) === true }
 
         // ------------------------------------------------------------ the episode that is playing
         let ep = null // { title, number, tracks, input, isUrl }
@@ -32,6 +32,8 @@ function init() {
         let lastJson = ""
         let busy = false
         let pageOrigin = ""
+        let running = null // the ffmpeg command that is running
+        let cancelled = false
 
         const CODEC = {
             "S_TEXT/ASS": { name: "ASS", ext: "ass" },
@@ -44,6 +46,40 @@ function init() {
             "S_VOBSUB": { name: "VobSub (image)", ext: "mks" },
         }
         const codecOf = (id) => CODEC[clean(id)] || { name: clean(id).replace(/^S_/, "") || "Unknown", ext: "mks" }
+
+        // one folder name per language, whatever the file calls it (en, eng, en-US are all English)
+        const LANGS = {
+            en: "English", eng: "English", ja: "Japanese", jpn: "Japanese", pt: "Portuguese", por: "Portuguese", es: "Spanish", spa: "Spanish",
+            ar: "Arabic", ara: "Arabic", fr: "French", fre: "French", fra: "French", de: "German", ger: "German", deu: "German",
+            it: "Italian", ita: "Italian", ru: "Russian", rus: "Russian", zh: "Chinese", chi: "Chinese", zho: "Chinese", ko: "Korean", kor: "Korean",
+            id: "Indonesian", ind: "Indonesian", ms: "Malay", may: "Malay", msa: "Malay", th: "Thai", tha: "Thai", vi: "Vietnamese", vie: "Vietnamese",
+            tr: "Turkish", tur: "Turkish", pl: "Polish", pol: "Polish", nl: "Dutch", dut: "Dutch", nld: "Dutch", hi: "Hindi", hin: "Hindi",
+            he: "Hebrew", heb: "Hebrew", uk: "Ukrainian", ukr: "Ukrainian", sv: "Swedish", swe: "Swedish", cs: "Czech", cze: "Czech", ces: "Czech",
+            hu: "Hungarian", hun: "Hungarian", ro: "Romanian", rum: "Romanian", ron: "Romanian", el: "Greek", gre: "Greek", ell: "Greek",
+            fi: "Finnish", fin: "Finnish", da: "Danish", dan: "Danish", no: "Norwegian", nor: "Norwegian", nb: "Norwegian", bg: "Bulgarian", bul: "Bulgarian",
+            hr: "Croatian", hrv: "Croatian", und: "Unknown",
+        }
+        const REGIONS = { br: "Brazil", pt: "Portugal", "419": "Latin America", la: "Latin America", es: "Spain", cn: "Simplified", hans: "Simplified", tw: "Traditional", hk: "Traditional", hant: "Traditional" }
+        function langFolder(t) {
+            const raw = clean(t.languageIETF || t.language).trim()
+            if (!raw) return "Unknown language"
+            const parts = raw.toLowerCase().split(/[-_]/)
+            const base = LANGS[parts[0]]
+            if (!base) return raw
+            const region = parts[1] ? REGIONS[parts[1]] : ""
+            return region ? base + " (" + region + ")" : base
+        }
+        // an existing folder with the same name (any capitals) is reused, so every episode lands in the same place
+        function sameDir(parent, name) {
+            try {
+                const list = $os.readDir(parent)
+                for (let i = 0; i < list.length; i++) {
+                    if (list[i].isDir() && list[i].name().toLowerCase() === name.toLowerCase()) return list[i].name()
+                }
+            }
+            catch (e) {}
+            return name
+        }
 
         function trackList() {
             if (!ep) return []
@@ -66,7 +102,9 @@ function init() {
                 folder: settings.folder,
                 title: ep ? ep.title : "",
                 number: ep ? ep.number : 0,
-                canExtract: !!(ep && ep.input),
+                canExtract: !!(ep && ep.input && (!ep.isUrl || settings.streams)),
+                isStream: !!(ep && ep.isUrl),
+                streams: settings.streams,
                 tracks: trackList(),
                 status: status,
             })
@@ -126,12 +164,14 @@ function init() {
             const tag = safe([clean(t.languageIETF || t.language), clean(t.name)].filter((x) => x).join(" ")) || ("track " + (index + 1))
             const base = safe(ep.title) + (ep.number ? " - " + (ep.number < 10 ? "0" : "") + ep.number : "")
             // <folder>/<anime name>/<language>/
-            const langDir = safe(clean(t.languageIETF || t.language)) || "unknown"
-            const dir = $filepath.join(folder, safe(ep.title) || "Anime", langDir)
+            const animeDir = sameDir(folder, safe(ep.title) || "Anime")
+            const animePath = $filepath.join(folder, animeDir)
+            const dir = $filepath.join(animePath, sameDir(animePath, safe(langFolder(t)) || "Unknown language"))
             try { $os.mkdirAll(dir, 493) }
             catch (e) { return fail("Can't create that folder. The plugin may only write inside your Home, Downloads, Desktop and Documents folders.") }
             const out = $filepath.join(dir, base + " - " + tag + "." + c.ext)
             let src = ep.input
+            if (ep.isUrl && !settings.streams) return fail("This is a torrent stream. Turn on \"Allow extracting from a torrent stream\" first.")
             if (ep.isUrl) {
                 const origin = /^https?:\/\/[^/]+$/.test(pageOrigin) ? pageOrigin : "http://127.0.0.1:43211"
                 src = src.replace("{{SERVER_URL}}", origin)
@@ -142,11 +182,15 @@ function init() {
             status = { state: "working", msg: "Extracting " + tag + "..." }
             push()
             let errText = ""
+            cancelled = false
             try {
                 const cmd = $osExtra.asyncCmd("ffmpeg", "-y", "-v", "error", "-i", src, "-map", "0:s:" + index, "-c", "copy", out)
+                running = cmd
                 cmd.run((data, err, code) => {
                     if (err) errText += String.fromCharCode.apply(null, Array.prototype.slice.call(err)) + "\n"
                     if (code === undefined || code === null) return
+                    running = null
+                    if (cancelled) { busy = false; status = { state: "idle", msg: "Cancelled." }; push(); return }
                     if (code === 0) {
                         busy = false
                         status = { state: "done", msg: "Saved: " + out }
@@ -172,6 +216,13 @@ function init() {
                 settings.folder = clean(payload.folder).trim()
                 writeStore("folder", settings.folder)
                 if (status.state !== "working") status = { state: "idle", msg: "" }
+                push()
+            }
+            else if (act === "streams") { settings.streams = !!payload.on; writeStore("streams", settings.streams); lastJson = ""; push() }
+            else if (act === "cancel") {
+                cancelled = true
+                try { running && running.getCommand().process.kill() } catch (e) {}
+                if (!running) { busy = false; status = { state: "idle", msg: "" } }
                 push()
             }
             else if (act === "extract") extract(Number(payload.index))
@@ -218,6 +269,10 @@ function init() {
                 }
                 h += "<div style=\"display:flex;flex-direction:column;gap:.4rem\"><div style=\"font-size:.8rem;color:#a1a1aa\">Save to this folder (Home, Downloads, Desktop or Documents)</div>"
                 h += "<input data-sub-folder type=\"text\" placeholder=\"C:\\\\Users\\\\you\\\\Downloads\\\\Subtitles\" value=\"" + esc(keep !== null ? keep : D ? D.folder : "") + "\" style=\"background:#000;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:.5rem;padding:.45rem .6rem;font:inherit;width:100%\"></div>"
+                if (D && D.title && D.isStream) {
+                    h += "<label style=\"display:flex;gap:.6rem;align-items:flex-start;padding:.6rem .9rem;border:1px solid rgba(245,158,11,.4);border-radius:.7rem;background:rgba(245,158,11,.06);cursor:pointer\"><input type=\"checkbox\" data-sub-streams" + (D.streams ? " checked" : "") + " style=\"margin-top:.2rem\"><span><span style=\"font-weight:600;color:#e4e4e7\">Allow extracting from a torrent stream</span><br><span style=\"font-size:.78rem;color:#a1a1aa\">ffmpeg has to read the whole video through Seanime, which downloads all of it and can make Seanime very slow or freeze. Local files don't have this problem.</span></span></label>"
+                }
+                if (D && D.status && D.status.state === "working") h += "<button type=\"button\" data-sub-cancel style=\"padding:.45rem 1rem;border-radius:.6rem;border:1px solid rgba(248,113,113,.5);background:rgba(248,113,113,.12);color:#fca5a5;font-weight:600;cursor:pointer;width:fit-content\">Cancel</button>"
                 if (D && D.title) {
                     if (!D.tracks.length) h += "<div style=\"color:#f59e0b;font-size:.85rem\">This video has no subtitle tracks inside it.</div>"
                     D.tracks.forEach(function (t) {
@@ -226,7 +281,7 @@ function init() {
                             + "<div><div style=\"font-weight:600;color:#e4e4e7\">" + esc(label) + "</div><div style=\"font-size:.78rem;color:#a1a1aa\">" + esc(t.codec) + (t.def ? " - default" : "") + (t.forced ? " - forced" : "") + " - saved as ." + esc(t.ext) + "</div></div>"
                             + "<button type=\"button\" data-sub-go=\"" + t.i + "\" style=\"padding:.45rem 1rem;border-radius:.6rem;border:1px solid rgba(255,255,255,.25);background:#6152df;color:#fff;font-weight:600;cursor:pointer" + (D.canExtract && D.status.state !== "working" ? "" : ";opacity:.4;pointer-events:none") + "\">Extract</button></div>"
                     })
-                    if (!D.canExtract) h += "<div style=\"color:#f59e0b;font-size:.85rem\">This video isn't a local file or a Seanime stream, so it can't be extracted.</div>"
+                    if (!D.canExtract && !D.isStream) h += "<div style=\"color:#f59e0b;font-size:.85rem\">This video isn't a local file or a Seanime stream, so it can't be extracted.</div>"
                 }
                 if (D && D.status && D.status.msg) h += "<div style=\"font-size:.85rem;color:" + (D.status.state === "error" ? "#f87171" : D.status.state === "done" ? "#4ade80" : "#a1a1aa") + ";word-break:break-all\">" + esc(D.status.msg) + "</div>"
                 h += "<div style=\"font-size:.78rem;color:#a1a1aa\">Needs ffmpeg installed. The subtitles are copied as they are inside the video (ASS stays ASS, SRT stays SRT). Fonts are not extracted.</div>"
@@ -236,6 +291,10 @@ function init() {
                     f.addEventListener("change", function () { send("folder", { folder: f.value }) })
                     if (keep !== null) f.focus()
                 }
+                var cs = p.querySelector("[data-sub-streams]")
+                if (cs) cs.addEventListener("change", function () { send("streams", { on: cs.checked }) })
+                var cc = p.querySelector("[data-sub-cancel]")
+                if (cc) cc.addEventListener("click", function () { send("cancel", {}) })
                 Array.prototype.forEach.call(p.querySelectorAll("[data-sub-go]"), function (btn) {
                     btn.addEventListener("click", function () {
                         var inp = p.querySelector("[data-sub-folder]")
