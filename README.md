@@ -63,12 +63,13 @@ Subtitle Extractor adds a **Subtitle Extractor** tab to the player's **Preferenc
 ## Good to know
 
 - The folder must be inside your Home, Downloads, Desktop or Documents folder (a Seanime rule: the plugin can only write where its permissions say). A folder on another drive is refused.
-- The video must be a local file in your Home, Downloads, Desktop, Documents or anime library folder, or a video streamed by Seanime. Any other place is refused.
+- The video must be a local file in your Home, Downloads, Desktop, Documents or anime library folder, or a video streamed by Seanime (torrent streaming). Any other place is refused.
 - For a streamed video ffmpeg has to read the whole file to find every subtitle, so it can take as long as the download.
 - Fonts attached to the video are not extracted, so an ASS file may need the same fonts installed to look right.
 
 ## Changelog
 
+- **1.0.2** - Videos streamed by Seanime (torrent streaming) can now be extracted; before, they were wrongly reported as not extractable.
 - **1.0.1** - Subtitles are saved in a subfolder named after the anime, then one named after the language.
 - **1.0.0** - First version.
 

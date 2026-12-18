@@ -31,6 +31,7 @@ function init() {
         let status = { state: "idle", msg: "" } // idle | working | done | error
         let lastJson = ""
         let busy = false
+        let pageOrigin = ""
 
         const CODEC = {
             "S_TEXT/ASS": { name: "ASS", ext: "ass" },
@@ -94,7 +95,7 @@ function init() {
             let input = ""
             let isUrl = false
             if (info.localFile && info.localFile.path) input = clean(info.localFile.path)
-            else if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(clean(info.streamUrl))) { input = clean(info.streamUrl); isUrl = true }
+            else if (clean(info.streamUrl)) { input = clean(info.streamUrl); isUrl = true } // Seanime's own stream, "{{SERVER_URL}}/api/..." until the page fills the address in
             ep = {
                 title: clean(t.english || t.romaji || t.userPreferred || (info.localFile && info.localFile.parsedInfo && info.localFile.parsedInfo.title) || "Episode"),
                 number: num,
@@ -130,12 +131,19 @@ function init() {
             try { $os.mkdirAll(dir, 493) }
             catch (e) { return fail("Can't create that folder. The plugin may only write inside your Home, Downloads, Desktop and Documents folders.") }
             const out = $filepath.join(dir, base + " - " + tag + "." + c.ext)
+            let src = ep.input
+            if (ep.isUrl) {
+                const origin = /^https?:\/\/[^/]+$/.test(pageOrigin) ? pageOrigin : "http://127.0.0.1:43211"
+                src = src.replace("{{SERVER_URL}}", origin)
+                if (src.charAt(0) === "/") src = origin + src
+                if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//.test(src)) return fail("Seanime is not running on this computer's own address, so its stream can't be read.")
+            }
             busy = true
             status = { state: "working", msg: "Extracting " + tag + "..." }
             push()
             let errText = ""
             try {
-                const cmd = $osExtra.asyncCmd("ffmpeg", "-y", "-v", "error", "-i", ep.input, "-map", "0:s:" + index, "-c", "copy", out)
+                const cmd = $osExtra.asyncCmd("ffmpeg", "-y", "-v", "error", "-i", src, "-map", "0:s:" + index, "-c", "copy", out)
                 cmd.run((data, err, code) => {
                     if (err) errText += String.fromCharCode.apply(null, Array.prototype.slice.call(err)) + "\n"
                     if (code === undefined || code === null) return
@@ -159,6 +167,7 @@ function init() {
             const act = clean(await el.getAttribute("data-act"))
             let payload = {}
             try { payload = JSON.parse(clean(await el.getAttribute("data-payload")) || "{}") } catch (e) {}
+            if (payload.origin) pageOrigin = clean(payload.origin)
             if (act === "folder") {
                 settings.folder = clean(payload.folder).trim()
                 writeStore("folder", settings.folder)
@@ -231,7 +240,7 @@ function init() {
                     btn.addEventListener("click", function () {
                         var inp = p.querySelector("[data-sub-folder]")
                         if (inp) send("folder", { folder: inp.value })
-                        send("extract", { index: Number(btn.getAttribute("data-sub-go")) })
+                        send("extract", { index: Number(btn.getAttribute("data-sub-go")), origin: location.origin })
                     })
                 })
             }
@@ -271,7 +280,7 @@ function init() {
                         var cur = list.parentElement.querySelector("[role=tabpanel]:not([hidden])")
                         if (cur) { cur.style.display = "none"; hidden = cur }
                         read.last = ""
-                        send("hello", {})
+                        send("hello", { origin: location.origin })
                         list.insertAdjacentElement("afterend", panel())
                     })
                 } catch (e) {}
