@@ -69,6 +69,7 @@ Subtitle Extractor adds a **Subtitle Extractor** tab to the player's **Preferenc
 
 ## Changelog
 
+- **1.3.0** - Torrent-streamed episodes are now extracted from the downloaded file on disk (Seanime's torrent streaming folder, `<temp>/seanime/torrentstream` by default, changeable in the tab) instead of through Seanime's player stream, which is what froze Seanime. Reading through Seanime is still available as a risky fallback. New read permission: Temp folder. Reload and grant the permissions again.
 - **1.2.0** - Progress bar while extracting (a moving bar when the video length is unknown). New command arguments, so reload and grant the permissions again.
 - **1.1.1** - A message appears in the player when an extraction finishes or fails, so you can close Preferences and keep watching while it runs.
 - **1.1.0** - Torrent streams are off by default (reading one made Seanime freeze): turn on "Allow extracting from a torrent stream" in the tab to try it; a Cancel button stops a running extraction. The language folder now uses one name per language (English for en, eng and en-US; Portuguese (Brazil) for pt-BR...) and an existing anime or language folder is reused whatever its capitals, so every episode goes to the same place.

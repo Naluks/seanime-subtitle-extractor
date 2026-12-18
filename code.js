@@ -24,7 +24,7 @@ function init() {
         // ------------------------------------------------------------ settings
         const readStore = (k, f) => { try { const v = $storage.get(k); return v === undefined || v === null ? f : v } catch (e) { return f } }
         const writeStore = (k, v) => { try { $storage.set(k, v) } catch (e) {} }
-        const settings = { folder: clean(readStore("folder", "")), streams: readStore("streams", false) === true }
+        const settings = { folder: clean(readStore("folder", "")), streams: readStore("streams", false) === true, tsDir: clean(readStore("tsdir", "")) }
 
         // ------------------------------------------------------------ the episode that is playing
         let ep = null // { title, number, tracks, input, isUrl }
@@ -81,6 +81,35 @@ function init() {
             return name
         }
 
+        // Torrent streaming keeps the video as <download folder>/<torrent id>/<path in the torrent>. Reading that file
+        // from the disk does not touch Seanime's player stream, which is what made Seanime freeze.
+        function defaultTsDir() {
+            try { return $filepath.join($os.tempDir(), "seanime", "torrentstream") } catch (e) { return "" }
+        }
+        function findStreamFile() {
+            const dir = clean(settings.tsDir).trim() || defaultTsDir()
+            if (!dir || !ep || !ep.streamPath) return ""
+            const rel = ep.streamPath.split(/[\\/]+/).filter((x) => x)
+            let best = ""
+            let bestTime = 0
+            try {
+                const list = $os.readDir(dir)
+                for (let i = 0; i < list.length; i++) {
+                    if (!list[i].isDir()) continue
+                    const p = $filepath.join.apply(null, [dir, list[i].name()].concat(rel))
+                    try {
+                        const st = $os.stat(p)
+                        const mt = st.modTime()
+                        const t = typeof mt.unix === "function" ? mt.unix() : typeof mt.getTime === "function" ? mt.getTime() : 0
+                        if (st.size() > 0 && t >= bestTime) { best = p; bestTime = t }
+                    }
+                    catch (e) {}
+                }
+            }
+            catch (e) {}
+            return best
+        }
+
         function trackList() {
             if (!ep) return []
             return ep.tracks.map((t, i) => {
@@ -102,7 +131,9 @@ function init() {
                 folder: settings.folder,
                 title: ep ? ep.title : "",
                 number: ep ? ep.number : 0,
-                canExtract: !!(ep && ep.input && (!ep.isUrl || settings.streams)),
+                canExtract: !!(ep && ep.input),
+                tsDir: settings.tsDir,
+                tsDefault: defaultTsDir(),
                 isStream: !!(ep && ep.isUrl),
                 streams: settings.streams,
                 tracks: trackList(),
@@ -138,6 +169,7 @@ function init() {
                 title: clean(t.english || t.romaji || t.userPreferred || (info.localFile && info.localFile.parsedInfo && info.localFile.parsedInfo.title) || "Episode"),
                 number: num,
                 duration: Number(meta && meta.duration) || 0,
+                streamPath: clean(info.streamPath),
                 tracks: tracks,
                 input: input,
                 isUrl: isUrl,
@@ -172,8 +204,13 @@ function init() {
             catch (e) { return fail("Can't create that folder. The plugin may only write inside your Home, Downloads, Desktop and Documents folders.") }
             const out = $filepath.join(dir, base + " - " + tag + "." + c.ext)
             let src = ep.input
-            if (ep.isUrl && !settings.streams) return fail("This is a torrent stream. Turn on \"Allow extracting from a torrent stream\" first.")
+            let fromDisk = false
             if (ep.isUrl) {
+                const f = findStreamFile()
+                if (f) { src = f; fromDisk = true }
+            }
+            if (ep.isUrl && !fromDisk && !settings.streams) return fail("Couldn't find the downloaded video in " + (clean(settings.tsDir).trim() || defaultTsDir()) + (ep.streamPath ? " (looking for " + ep.streamPath + ")" : "") + ". Set the torrent stream folder in this tab to the one in Seanime's torrent streaming settings.")
+            if (ep.isUrl && !fromDisk) {
                 const origin = /^https?:\/\/[^/]+$/.test(pageOrigin) ? pageOrigin : "http://127.0.0.1:43211"
                 src = src.replace("{{SERVER_URL}}", origin)
                 if (src.charAt(0) === "/") src = origin + src
@@ -230,6 +267,7 @@ function init() {
                 if (status.state !== "working") status = { state: "idle", msg: "" }
                 push()
             }
+            else if (act === "tsdir") { settings.tsDir = clean(payload.dir).trim(); writeStore("tsdir", settings.tsDir); lastJson = ""; push() }
             else if (act === "streams") { settings.streams = !!payload.on; writeStore("streams", settings.streams); lastJson = ""; push() }
             else if (act === "cancel") {
                 cancelled = true
@@ -282,7 +320,8 @@ function init() {
                 h += "<div style=\"display:flex;flex-direction:column;gap:.4rem\"><div style=\"font-size:.8rem;color:#a1a1aa\">Save to this folder (Home, Downloads, Desktop or Documents)</div>"
                 h += "<input data-sub-folder type=\"text\" placeholder=\"C:\\\\Users\\\\you\\\\Downloads\\\\Subtitles\" value=\"" + esc(keep !== null ? keep : D ? D.folder : "") + "\" style=\"background:#000;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:.5rem;padding:.45rem .6rem;font:inherit;width:100%\"></div>"
                 if (D && D.title && D.isStream) {
-                    h += "<label style=\"display:flex;gap:.6rem;align-items:flex-start;padding:.6rem .9rem;border:1px solid rgba(245,158,11,.4);border-radius:.7rem;background:rgba(245,158,11,.06);cursor:pointer\"><input type=\"checkbox\" data-sub-streams" + (D.streams ? " checked" : "") + " style=\"margin-top:.2rem\"><span><span style=\"font-weight:600;color:#e4e4e7\">Allow extracting from a torrent stream</span><br><span style=\"font-size:.78rem;color:#a1a1aa\">ffmpeg has to read the whole video through Seanime, which downloads all of it and can make Seanime very slow or freeze. Local files don't have this problem.</span></span></label>"
+                    h += "<div style=\"display:flex;flex-direction:column;gap:.4rem\"><div style=\"font-size:.8rem;color:#a1a1aa\">Torrent stream download folder (where Seanime keeps streamed videos; empty = the default)</div><input data-sub-tsdir type=\"text\" placeholder=\"" + esc(D.tsDefault) + "\" value=\"" + esc(D.tsDir) + "\" style=\"background:#000;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:.5rem;padding:.45rem .6rem;font:inherit;width:100%\"></div>"
+                    h += "<label style=\"display:flex;gap:.6rem;align-items:flex-start;padding:.6rem .9rem;border:1px solid rgba(245,158,11,.4);border-radius:.7rem;background:rgba(245,158,11,.06);cursor:pointer\"><input type=\"checkbox\" data-sub-streams" + (D.streams ? " checked" : "") + " style=\"margin-top:.2rem\"><span><span style=\"font-weight:600;color:#e4e4e7\">If the file isn't found, read it through Seanime instead</span><br><span style=\"font-size:.78rem;color:#a1a1aa\">Risky: ffmpeg then reads the whole video through Seanime's player stream, which can make Seanime very slow or freeze. Leave it off if the folder above is right.</span></span></label>"
                 }
                 if (D && D.status && D.status.state === "working") {
                     var pc = D.status.pct
@@ -309,6 +348,8 @@ function init() {
                     f.addEventListener("change", function () { send("folder", { folder: f.value }) })
                     if (keep !== null) f.focus()
                 }
+                var td = p.querySelector("[data-sub-tsdir]")
+                if (td) td.addEventListener("change", function () { send("tsdir", { dir: td.value }) })
                 var cs = p.querySelector("[data-sub-streams]")
                 if (cs) cs.addEventListener("change", function () { send("streams", { on: cs.checked }) })
                 var cc = p.querySelector("[data-sub-cancel]")
