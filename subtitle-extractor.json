@@ -1,7 +1,7 @@
 {
   "id": "subtitle-extractor",
   "name": "Subtitle Extractor",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "manifestURI": "https://raw.githubusercontent.com/Naluks/seanime-subtitle-extractor/main/subtitle-extractor.json",
   "language": "javascript",
   "type": "plugin",

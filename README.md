@@ -16,7 +16,7 @@ Subtitle Extractor adds a **Subtitle Extractor** tab to the player's **Preferenc
 
 - **Reads the tracks for you.** Every subtitle track of the video is listed with its language, name, format and whether it is the default or forced one.
 - **Keeps the original format.** The track is copied as it is: ASS stays `.ass`, SRT stays `.srt`, WebVTT stays `.vtt`. Image subtitles (PGS) are saved as `.sup`.
-- **Clear file names.** `Anime title - 03 - eng Full.ass`.
+- **Its own subfolders.** Files go to `<your folder>/<anime name>/<language>/`, named like `Anime title - 03 - eng Full.ass`, so every anime and language stays apart.
 - **Its own settings.** The folder is typed in the tab and remembered.
 - Works for local files and for videos streamed by Seanime itself.
 
@@ -58,7 +58,7 @@ Subtitle Extractor adds a **Subtitle Extractor** tab to the player's **Preferenc
 1. Play an episode.
 2. Open the player **Preferences** and choose the **Subtitle Extractor** tab.
 3. Type a folder (for example `C:\Users\you\Downloads\Subtitles`) the first time.
-4. Press **Extract** next to the track you want.
+4. Press **Extract** next to the track you want. It is saved in `<folder>/<anime name>/<language>/`.
 
 ## Good to know
 
@@ -69,6 +69,7 @@ Subtitle Extractor adds a **Subtitle Extractor** tab to the player's **Preferenc
 
 ## Changelog
 
+- **1.0.1** - Subtitles are saved in a subfolder named after the anime, then one named after the language.
 - **1.0.0** - First version.
 
 ## More plugins by Naluks

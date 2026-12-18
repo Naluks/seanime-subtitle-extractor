@@ -124,9 +124,12 @@ function init() {
             const c = codecOf(t.codecID)
             const tag = safe([clean(t.languageIETF || t.language), clean(t.name)].filter((x) => x).join(" ")) || ("track " + (index + 1))
             const base = safe(ep.title) + (ep.number ? " - " + (ep.number < 10 ? "0" : "") + ep.number : "")
-            try { $os.mkdirAll(folder, 493) }
+            // <folder>/<anime name>/<language>/
+            const langDir = safe(clean(t.languageIETF || t.language)) || "unknown"
+            const dir = $filepath.join(folder, safe(ep.title) || "Anime", langDir)
+            try { $os.mkdirAll(dir, 493) }
             catch (e) { return fail("Can't create that folder. The plugin may only write inside your Home, Downloads, Desktop and Documents folders.") }
-            const out = $filepath.join(folder, base + " - " + tag + "." + c.ext)
+            const out = $filepath.join(dir, base + " - " + tag + "." + c.ext)
             busy = true
             status = { state: "working", msg: "Extracting " + tag + "..." }
             push()
