@@ -69,6 +69,7 @@ Subtitle Extractor adds a **Subtitle Extractor** tab to the player's **Preferenc
 
 ## Changelog
 
+- **1.3.1** - Fixed the Subtitle Extractor tab in the player Preferences copying another plugin's tab (and its behaviour) when several plugins add tabs.
 - **1.3.0** - Torrent-streamed episodes are now extracted from the downloaded file on disk (Seanime's torrent streaming folder, `<temp>/seanime/torrentstream` by default, changeable in the tab) instead of through Seanime's player stream, which is what froze Seanime. Reading through Seanime is still available as a risky fallback. New read permission: Temp folder. Reload and grant the permissions again.
 - **1.2.0** - Progress bar while extracting (a moving bar when the video length is unknown). New command arguments, so reload and grant the permissions again.
 - **1.1.1** - A message appears in the player when an extraction finishes or fails, so you can close Preferences and keep watching while it runs.

@@ -281,7 +281,7 @@ function init() {
 
         // This function runs inside the page (not in the plugin): it is sent to the page as text
         function subClient() {
-            var VERSION = "1.0.0"
+            var VERSION = "1.0.1"
             if (window.__subClient === VERSION) return
             if (typeof window.__subDispose === "function") { try { window.__subDispose() } catch (e) {} }
             window.__subClient = VERSION
@@ -374,9 +374,16 @@ function init() {
                     var list = document.querySelector("[role=dialog] [role=tablist]")
                     if (!list || list.textContent.indexOf("Keyboard Shortcuts") < 0 || list.querySelector("[data-sub-tab]")) return
                     var all = list.querySelectorAll("[role=tab]")
-                    var last = all[all.length - 1]
+                    var last = null
+                    Array.prototype.forEach.call(all, function (t) {
+                        if (last) return
+                        var own = false
+                        Array.prototype.forEach.call(t.attributes, function (a) { if (/^data-.*-tab$/.test(a.name)) own = true })
+                        if (!own) last = t
+                    })
                     if (!last) return
                     var tab = last.cloneNode(true)
+                    Array.prototype.slice.call(tab.attributes).forEach(function (a) { if (/^data-.*-tab$/.test(a.name)) tab.removeAttribute(a.name) })
                     tab.setAttribute("data-sub-tab", "")
                     tab.removeAttribute("id"); tab.removeAttribute("aria-controls")
                     tab.setAttribute("data-state", "inactive"); tab.setAttribute("aria-selected", "false")
